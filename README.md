@@ -1,128 +1,292 @@
-# Linux-world
-This repo is all about Linux pods and nodes 
-Part I- “Power ON” to “Loading Kernel”
+<div align="center">
 
-<h1 align="center">🚀 Welcome to <span style="color:#3498db;">My Awesome Project</span></h1>
+# 🐧 The Linux Boot Process
 
-<p align="center">
-  <small>Making technology easier, one step at a time.</small>
-</p>
+### ⚡ From Power On to the Bash Prompt
 
-<p align="center">
-  <img src="https://example.com/your-image.png" width="600px" alt="Project Screenshot">
-</p>
+<img src="boot-cartoon.svg" alt="Cartoon computer waking up and booting Linux" width="100%">
 
----
+![RHEL](https://img.shields.io/badge/RHEL-10-EE0000?style=for-the-badge&logo=redhat&logoColor=white)
+![Kernel](https://img.shields.io/badge/Kernel-6.12-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+![GRUB](https://img.shields.io/badge/GRUB-2-4A90E2?style=for-the-badge)
+![Updated](https://img.shields.io/badge/Updated-Dec_2026-2EA44F?style=for-the-badge)
 
-## ✨ Features
+**What really happens after you press the power button?** 🤔<br>
+Follow the journey step by step, with commands you can try yourself.
 
-- ⚡ **Fast and Lightweight**
-- 🎨 **Beautiful Interface**
-- 🔧 **Easy Setup**
+</div>
 
 ---
 
-## 📦 Installation
+## 📚 Contents
 
-```bash
-# Clone the repo
-git clone https://github.com/your-username/your-repo.git
+1. [The big picture](#%EF%B8%8F-the-big-picture)
+2. [Firmware: UEFI or BIOS](#-1-firmware-uefi-or-bios)
+3. [Boot loader: GRUB 2](#-2-boot-loader-grub-2)
+4. [Kernel and initramfs](#-3-kernel-and-initramfs)
+5. [systemd](#%EF%B8%8F-4-systemd-pid-1)
+6. [Login to Bash](#-5-from-login-prompt-to-bash)
+7. [Recovery and hardening](#%EF%B8%8F-6-recovery-and-hardening)
+8. [Troubleshooting](#-7-troubleshooting)
+9. [Old vs new](#-old-vs-new)
 
-# Go inside
-cd your-repo
+---
 
-# Install dependencies
-npm install
+## 🗺️ The big picture
 
-# Run the app
-npm start
-
+```mermaid
+flowchart TD
+    A([🔌 Power on]) --> B[🧩 Firmware: UEFI or BIOS]
+    B --> C[🥾 Boot loader: GRUB 2]
+    C --> D[🧠 Kernel + initramfs]
+    D --> E[💾 Real root filesystem]
+    E --> F[⚙️ systemd, PID 1]
+    F --> G[🔑 Login: getty or display manager]
+    G --> H([💻 Bash shell])
 ```
 
-<h1 align="center">✨ My Stunning Project ✨</h1>
-
-<p align="center">
-  <img src="https://example.com/main-banner.png" width="700" alt="Banner">
-</p>
-
-<p align="center">
-  <a href="https://your-live-demo-link.com">
-    <img src="https://img.shields.io/badge/Live-Demo-green?style=for-the-badge&logo=appveyor" alt="Live Demo">
-  </a>
-  <a href="https://github.com/your-repo">
-    <img src="https://img.shields.io/badge/Download-Repo-blue?style=for-the-badge&logo=github" alt="Download">
-  </a>
-</p>
-
 ---
 
-## 🌟 Overview
+## 🔌 1. Firmware: UEFI or BIOS
 
-<small>
-This project is built to simplify your daily workflow. It's light, fast, and packed with modern UI features.
-</small>
+At power on, the CPU starts running firmware stored on the motherboard. It tests and initializes the hardware (POST), then looks for something to boot, following the configured boot order.
 
----
+| | Legacy BIOS | UEFI |
+|---|---|---|
+| Boot code | First sector of the disk (MBR) | `.efi` program on the EFI System Partition |
+| Usual partition table | MBR | GPT |
+| Secure Boot | No | Yes |
 
-## 🔥 Key Features
+**UEFI** reads the FAT-formatted EFI System Partition (mounted at `/boot/efi`) and starts a boot program from it. With Secure Boot on, the chain is normally `shim` → GRUB → kernel, and signatures are verified along the way.
 
-| Feature | Description |
-|:-------:|:------------|
-| ⚡ Speedy  | Lightning fast performance |
-| 🎨 UI/UX  | Modern design and animations |
-| 🔒 Secure | Built with best security practices |
+**Legacy BIOS** loads the first 512-byte sector of the boot disk into memory and runs it:
 
----
-
-## 🛠️ Installation Guide
-
-```bash
-# 1. Clone the repo
-git clone https://github.com/your-username/your-repo.git
-
-# 2. Move into project
-cd your-repo
-
-# 3. Install dependencies
-npm install
-
-# 4. Run the app
-npm run dev
+```text
+| Boot code: 446 bytes | Partition table: 64 bytes | Signature 0x55AA: 2 bytes |
 ```
 
-## Overview of Part 1: 
+Check which mode your system used:
 
-![Local Image](.)
+```bash
+[ -d /sys/firmware/efi ] && echo UEFI || echo BIOS
+```
 
-<small>This text will be smaller.</small>
+---
 
-**Step** 1- BIOS or UEFI firmware loads first
-When we power the PC, the BIOS (stored on the Motherboard) loads into RAM. The purpose of BIOS is to load the Operating System or Kernel into RAM.
+## 🥾 2. Boot loader: GRUB 2
 
-**Step 2-
-**BIOS searches for a Bootable Device. When a bootable device is found, it goes to the next step.
+The boot loader's job is to load the kernel and initramfs into memory and pass the kernel its command line.
 
-Step 3- **Bootloader**
-When a bootable device is found, it loads  1-stage Bootloader, i.e., MBR, into RAM. The size of the MBR is just 512 bytes. Just the first sector of the Hard disk.
+On **BIOS** systems, the 446 bytes of boot code are too small to understand filesystems. GRUB therefore loads in steps:
 
-**Step 4- **
-The first stage bootloader loads the Second stage bootloader, i.e., GRUB (GRand Unified Bootloader) or LILO.
+1. `boot.img` in the MBR loads `core.img`.
+2. `core.img` sits in the gap after the MBR (or in a BIOS boot partition on GPT). It contains enough drivers to read `/boot`.
+3. GRUB then reads its configuration and shows the menu.
 
-Step 5- Kernel
-When the second-stage bootloader is executed in RAM, the Splash Screen is displayed. The job of the second-stage bootloader is to load the kernel (/boot/vmlinuz-*) into RAM.
+This solves the classic chicken-and-egg problem: you need a filesystem driver to read the files, so the driver is built into `core.img`.
 
-Step 6-
-Stage 2 bootloaders load the Kernel and optional initial Root Filesystem into RAM. It passes control to the Kernel, and the kernel gets decompressed into RAM and initialized. At this stage, the second-stage bootloader checks hardware, mounts the root device, and loads necessary kernel modules. The first User space program is executed when it is complete, i.e., [/sbin/init.] Init (system) is the father of all processes.
-[Ansible code.txt](https://github.com/user-attachments/files/19869333/Ansible.code.txt)
+On **UEFI** systems, the firmware loads GRUB directly as an `.efi` file.
 
-Repo to learn Docker with examples. Contributions are most welcome.
-If you found this repo useful, give it a STAR 🌠
+Important files on RHEL:
 
-You can watch the video version of this repo on my youtube playlist. -> 
-What is a container ?
+| Path | Purpose |
+|---|---|
+| `/etc/default/grub` | Settings you edit |
+| `/boot/grub2/grub.cfg` | Generated file, don't edit by hand |
+| `/boot/loader/entries/` | One entry per installed kernel |
 
-A container is a standard unit of software that packages up code and all its dependencies so the application runs quickly and reliably from one computing environment to another. A Docker container image is a lightweight, standalone, executable package of software that includes everything needed to run an application: code, runtime, system tools, system libraries and settings.
+Useful commands:
 
-Ok, let me make it easy !!!
+```bash
+# Show all boot entries
+sudo grubby --info=ALL
 
-A container is a bundle of Application, Application libraries required to run your application and the minimum system dependencies.
+# Add a kernel argument to every entry
+sudo grubby --update-kernel=ALL --args="audit=1"
+
+# Regenerate the config after editing /etc/default/grub
+sudo grub2-mkconfig -o /boot/grub2/grub.cfg
+```
+
+---
+
+## 🧠 3. Kernel and initramfs
+
+The kernel decompresses itself, sets up memory management, CPUs and built-in drivers, and unpacks the **initramfs** into a temporary root filesystem in RAM.
+
+The initramfs holds the drivers and tools needed to reach the real root filesystem, for example storage drivers, LVM, RAID or LUKS decryption. On RHEL it is built by **dracut**.
+
+Inside it, `/init` (systemd on RHEL) finds the real root, mounts it and switches to it with `switch_root`.
+
+```bash
+# Look inside the initramfs
+sudo lsinitrd | less
+
+# Rebuild it for the running kernel
+sudo dracut -f /boot/initramfs-$(uname -r).img $(uname -r)
+
+# See the arguments the kernel booted with
+cat /proc/cmdline
+```
+
+---
+
+## ⚙️ 4. systemd (PID 1)
+
+systemd is the first process on the real system. It starts services in parallel, based on their dependencies.
+
+Instead of runlevels, it uses **targets**:
+
+| Old runlevel | systemd target |
+|---|---|
+| 0 | `poweroff.target` |
+| 1 | `rescue.target` |
+| 3 | `multi-user.target` |
+| 5 | `graphical.target` |
+| 6 | `reboot.target` |
+
+`/etc/inittab` is no longer used to configure this.
+
+```bash
+systemctl get-default
+sudo systemctl set-default multi-user.target
+sudo systemctl enable --now sshd
+systemctl --failed
+```
+
+A minimal custom service, saved as `/etc/systemd/system/hello.service`:
+
+```ini
+[Unit]
+Description=Log a hello message at boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger "Hello from boot"
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now hello.service
+```
+
+`/etc/rc.d/rc.local` still works for compatibility if you make it executable, but a unit file is the better choice.
+
+---
+
+## 🔑 5. From login prompt to Bash
+
+On a text console, `agetty` shows the login prompt and runs `login`. On a desktop, a display manager such as GDM does this job.
+
+`login` authenticates you through **PAM** and starts your shell. For a Bash login shell, the usual order on RHEL is:
+
+1. `/etc/profile`, which also runs the scripts in `/etc/profile.d/`
+2. `~/.bash_profile`
+3. `~/.bashrc` (called by `~/.bash_profile`)
+4. `/etc/bashrc` (called by `~/.bashrc`)
+
+`~/.bashrc` runs for each new interactive non-login shell. `~/.bash_logout` runs when a login shell exits. `/etc/inputrc` holds keyboard settings read by the Readline library.
+
+---
+
+## 🛠️ 6. Recovery and hardening
+
+> [!WARNING]
+> Practise these on a test VM first.
+
+### Boot into rescue mode
+
+At the GRUB menu press `e`, add this to the end of the `linux` line, then press `Ctrl+X`:
+
+```text
+systemd.unit=rescue.target
+```
+
+Rescue mode asks for the root password.
+
+### Reset a forgotten root password (RHEL 10)
+
+Add `init=/bin/bash` to the end of the `linux` line, press `Ctrl+X`, then run:
+
+```bash
+mount -o remount,rw /
+passwd root
+touch /.autorelabel      # fixes SELinux labels on the next boot
+exec /usr/sbin/init
+```
+
+On RHEL 8 and 9, the usual method is `rd.break`, followed by `chroot /sysroot`.
+
+### Protect the boot menu
+
+```bash
+sudo grub2-setpassword
+```
+
+This stops casual editing of boot entries. It does not protect the data if someone has physical access, so also use a firmware password and disk encryption (LUKS).
+
+---
+
+## 🚑 7. Troubleshooting
+
+| Symptom | Where to look |
+|---|---|
+| No boot device found | Firmware boot order, EFI System Partition |
+| `grub rescue>` prompt | GRUB installation or missing `/boot` files |
+| Dropped to a `dracut` shell | Root device, LVM or missing storage driver |
+| Kernel panic | Initramfs, kernel arguments, try an older kernel |
+| Emergency mode | Errors in `/etc/fstab` |
+| Slow boot | `systemd-analyze blame` |
+
+```bash
+journalctl -b          # logs from this boot
+journalctl -b -1       # previous boot (needs a persistent journal)
+dmesg -T               # kernel messages
+systemd-analyze        # time spent in each boot stage
+systemd-analyze critical-chain
+```
+
+---
+
+## 🔄 Old vs new
+
+| Older Linux (RHEL 5 era) | Today |
+|---|---|
+| BIOS + MBR | UEFI + GPT (BIOS still exists) |
+| LILO or GRUB Legacy | GRUB 2 |
+| `grub.conf` | `grub.cfg` and boot entry files |
+| `initrd` + `linuxrc` | `initramfs` built by dracut |
+| SysV `init` + `/etc/inittab` | systemd |
+| Runlevels | Targets |
+| `mingetty` | `agetty` |
+| `chkconfig`, `service` | `systemctl` |
+
+---
+
+## 🎯 Quick self-test
+
+1. Why can't the 446 bytes of MBR boot code read `/boot` on their own?
+2. What is the initramfs for, and what happens if it lacks your storage driver?
+3. Which target matches the old runlevel 3?
+4. Which file would you check first if the system drops into emergency mode?
+
+<details>
+<summary><b>👉 Click to see the answers</b></summary>
+
+1. 446 bytes is too small to hold filesystem drivers.
+2. It provides what is needed to reach the real root. Without your storage driver, boot stops, often in a `dracut` shell.
+3. `multi-user.target`
+4. `/etc/fstab`
+
+</details>
+
+---
+
+<div align="center">
+
+⭐ **Found this useful? Give the repo a star!** ⭐
+
+</div>
